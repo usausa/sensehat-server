@@ -12,5 +12,8 @@
     <File Path="sensehat.service" />
     <File Path="SenseHatServer.sln.DotSettings" />
   </Folder>
+  <Folder Name="/Test/">
+    <Project Path="SenseHatServer.Tests/SenseHatServer.Tests.csproj" />
+  </Folder>
   <Project Path="SenseHatServer/SenseHatServer.csproj" />
 </Solution>

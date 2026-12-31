@@ -43,18 +43,43 @@ var app = builder.Build();
 app.UseSwagger();
 app.UseSwaggerUI();
 
+if (!app.Environment.IsDevelopment())
+{
+    app.Services.GetRequiredService<SenseHatService>();
+}
+
 // Map
 app.MapGet("/", static () => "Sense Hat API").ExcludeFromDescription();
 
 app.MapPost("play/{file}", static async ([FromRoute] string file, [FromServices] StorageService storage, [FromServices] SenseHatService senseHat) =>
 {
-    await using var stream = await storage.ReadAsync(file);
-    if (stream is null)
+    SenseHatMovie movie;
+    try
     {
-        return Results.NotFound();
+        await using var stream = await storage.ReadAsync(file);
+        if (stream is null)
+        {
+            return Results.NotFound();
+        }
+
+        movie = await SenseHatMovie.LoadAsync(stream);
+    }
+    catch (StorageException ex)
+    {
+        return Results.BadRequest(ex.Message);
+    }
+    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)
+    {
+        return Results.UnprocessableEntity(ex.Message);
     }
 
-    var movie = await SenseHatMovie.LoadAsync(stream);
+    if ((movie.Width != senseHat.Width) || (movie.Height != senseHat.Height))
+    {
+        var result = Results.UnprocessableEntity($"Movie size does not match. size=[{movie.Width}x{movie.Height}]");
+        movie.Dispose();
+        return result;
+    }
+
     senseHat.Play(movie);
 
     return Results.Ok();
@@ -95,10 +120,18 @@ app.MapPost("/show", static ([FromBody] string?[]?[]? values, [FromServices] Sen
         for (var x = 0; x < width; x++)
         {
             var value = row[x];
-            if ((value is not null) && Int32.TryParse(value.TrimStart('#'), NumberStyles.HexNumber, null, out var rgb))
+            if (value is null)
             {
-                image.SetPixel((byte)x, (byte)y, new SenseHatColor((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
+                continue;
             }
+
+            if (!Int32.TryParse(value.TrimStart('#'), NumberStyles.HexNumber, null, out var rgb))
+            {
+                image.Dispose();
+                return Results.BadRequest($"Invalid color. row=[{y}], column=[{x}]");
+            }
+
+            image.SetPixel((byte)x, (byte)y, new SenseHatColor((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF)));
         }
     }
 

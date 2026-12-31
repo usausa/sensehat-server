@@ -1,6 +1,5 @@
 [Unit]
 Description=Sense Hat Server
-DefaultDependencies=no
 
 After=network.target
 
@@ -8,6 +7,10 @@ After=network.target
 WorkingDirectory=/opt/sensehat/bin
 ExecStart=/opt/sensehat/bin/SenseHatServer
 Environment=DOTNET_ROOT=/opt/dotnet
+DynamicUser=yes
+SupplementaryGroups=video
+Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

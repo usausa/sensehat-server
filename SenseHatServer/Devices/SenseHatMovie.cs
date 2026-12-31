@@ -23,6 +23,8 @@ public sealed class SenseHatMovie : IDisposable
 
     private readonly byte[] buffer;
 
+    private bool disposed;
+
     public int FrameCount => BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(FrameOffset));
 
     public byte Width => buffer[WidthOffset];
@@ -36,7 +38,7 @@ public sealed class SenseHatMovie : IDisposable
             throw new ArgumentException("Invalid frame size.", nameof(frame));
         }
 
-        var totalSize = HeaderSize + ((((long)width * height * 2) + WaitSize) * frame);
+        var totalSize = CalculateSize(width, height, frame);
         if (totalSize > MaxBufferSize)
         {
             throw new ArgumentException("Invalid frame size.", nameof(frame));
@@ -46,11 +48,21 @@ public sealed class SenseHatMovie : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(FrameOffset), frame);
         buffer[WidthOffset] = width;
         buffer[HeightOffset] = height;
-        buffer.AsSpan(HeaderSize).Clear();
+        buffer.AsSpan(ReservedOffset).Clear();
     }
+
+    private static long CalculateSize(byte width, byte height, int frame) =>
+        HeaderSize + ((((long)width * height * 2) + WaitSize) * frame);
 
     public void Dispose()
     {
+        if (disposed)
+        {
+            return;
+        }
+
+        disposed = true;
+
         ArrayPool<byte>.Shared.Return(buffer);
     }
 
@@ -99,23 +111,45 @@ public sealed class SenseHatMovie : IDisposable
             var width = header[WidthOffset];
             var height = header[HeightOffset];
             var frame = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(FrameOffset));
-            if (frame < 0)
+            if ((frame < 0) || (CalculateSize(width, height, frame) > MaxBufferSize))
             {
-                throw new IOException("Hat movie load failed.");
+                throw new InvalidDataException("Invalid movie header.");
             }
 
 #pragma warning disable CA2000
             var movie = new SenseHatMovie(width, height, frame);
 #pragma warning restore CA2000
 
-            var size = ((width * height * 2) + WaitSize) * frame;
-            await stream.ReadExactlyAsync(movie.buffer.AsMemory(HeaderSize, size), cancellation).ConfigureAwait(false);
+            try
+            {
+                var size = ((width * height * 2) + WaitSize) * frame;
+                await stream.ReadExactlyAsync(movie.buffer.AsMemory(HeaderSize, size), cancellation).ConfigureAwait(false);
 
-            return movie;
+                for (var i = 0; i < frame; i++)
+                {
+                    if (movie.GetWait(i) < 0)
+                    {
+                        throw new InvalidDataException("Invalid movie wait.");
+                    }
+                }
+
+                return movie;
+            }
+            catch
+            {
+                movie.Dispose();
+                throw;
+            }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(header);
         }
+    }
+
+    private int GetWait(int index)
+    {
+        var size = Width * Height * 2;
+        return BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(HeaderSize + ((size + WaitSize) * index) + size));
     }
 }

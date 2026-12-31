@@ -13,6 +13,8 @@ public sealed class SenseHatImage : IDisposable
 
     private readonly byte[] buffer;
 
+    private bool disposed;
+
     public SenseHatImage(byte width, byte height)
     {
         Width = width;
@@ -24,6 +26,13 @@ public sealed class SenseHatImage : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+        {
+            return;
+        }
+
+        disposed = true;
+
         ArrayPool<byte>.Shared.Return(buffer);
     }
 
@@ -56,12 +65,15 @@ public sealed class SenseHatImage : IDisposable
     public static async ValueTask<SenseHatImage> LoadAsync(Stream stream, byte width, byte height, CancellationToken cancellation = default)
     {
         var image = new SenseHatImage(width, height);
-        var read = await stream.ReadAsync(image.buffer.AsMemory(0, image.bufferSize), cancellation).ConfigureAwait(false);
-        if (read != image.bufferSize)
+        try
         {
-            throw new IOException("Hat image load failed.");
+            await stream.ReadExactlyAsync(image.buffer.AsMemory(0, image.bufferSize), cancellation).ConfigureAwait(false);
+            return image;
         }
-
-        return image;
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
     }
 }

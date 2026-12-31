@@ -4,11 +4,13 @@ public static class SenseHatFrameExtensions
 {
     public static void Fill(this SenseHatFrame frame, byte left, byte top, byte width, byte height, SenseHatColor color)
     {
-        for (var y = top; y < top + height; y++)
+        var right = Math.Min(left + width, frame.Width);
+        var bottom = Math.Min(top + height, frame.Height);
+        for (int y = top; y < bottom; y++)
         {
-            for (var x = left; x < left + width; x++)
+            for (int x = left; x < right; x++)
             {
-                frame.SetPixel(x, y, color);
+                frame.SetPixel((byte)x, (byte)y, color);
             }
         }
     }
